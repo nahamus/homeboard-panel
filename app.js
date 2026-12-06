@@ -835,7 +835,7 @@ function renderTvNow() {
 }
 
 // ---------- News crawl (mirrors components/NewsTicker.brs) ----------
-const crawl = { x: 0, width: 0, section: -1, last: 0, track: null, tag: null };
+const crawl = { x: 0, width: 0, section: -1, last: 0, track: null, tag: null, lastWarn: false };
 const CLIP_W = 1528;
 
 function buildTvLayers() {
@@ -902,14 +902,17 @@ function setTag(text, warn, icon = "", tint = "") {
 function startPass() {
   const keys = crawlSections();
   crawl.track.replaceChildren();
-  // Severe weather warnings replace the news until they expire (mirrors NewsTicker.brs startWarningPass)
+  // Severe weather warnings take turns with the news sections until they expire (mirrors startNextPass
+  // in NewsTicker.brs): warning, one section, warning, ...; warnings only while no headlines have loaded.
   const warnings = activeWarnings();
-  if (warnings.length) {
+  if (warnings.length && (!crawl.lastWarn || !keys.length)) {
+    crawl.lastWarn = true;
     setTag("WARNING", true, "warning");
     for (const a of warnings) { const u = untilText(a.ends); crawlItem(a.event, (u ? u + DOT : "") + "National Weather Service", "#FFB3AD"); }
     crawl.width = crawl.track.scrollWidth; crawl.x = CLIP_W;
     return;
   }
+  crawl.lastWarn = false;
   setTag("NEWS", false, "news");
   if (!keys.length) {
     crawl.track.append(span("Loading headlines...", 40, false, C.secondary));
