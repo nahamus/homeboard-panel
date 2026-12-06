@@ -7,7 +7,7 @@
 //   in the background (stale-while-revalidate).
 // - Everything cross-origin (GitHub API with your token, weather, news, Wikipedia, markets)
 //   is never touched or cached here.
-const CACHE = "homeboard-panel-v2";
+const CACHE = "homeboard-panel-v3";
 const SHELL = ["./", "app.js", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/apple-touch-icon.png"];
 
 self.addEventListener("install", (event) => {
@@ -27,9 +27,12 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(req.url);
   if (req.method !== "GET" || url.origin !== self.location.origin) return;
 
-  const isScript = url.pathname.endsWith("/app.js");
+  // Pages and scripts by name (index: "./", deploy.html, app.js, deploy.js), so one page's copy never
+  // stands in for another's.
+  const name = url.pathname.split("/").pop();
+  const isScript = name.endsWith(".js");
   if (req.mode === "navigate" || isScript) {
-    const key = isScript ? "app.js" : "./";
+    const key = name === "" || name === "index.html" ? "./" : name;
     event.respondWith(
       fetch(req)
         .then((res) => {

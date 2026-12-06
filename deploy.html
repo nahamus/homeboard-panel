@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- Stricter than the panel where it can be: only GitHub (to read the code) for fetches. The one
+     loosening is form-action http:, so the zip can be posted to the TV's own installer on your
+     home network (Roku's developer installer only speaks http). deploy.js checks the address is
+     a private IPv4 address before it posts anything. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src https://api.github.com; img-src 'self'; base-uri 'none'; form-action http:">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>Install on TV · HomeBoard</title>
+<link rel="icon" type="image/png" href="icons/favicon-64.png">
+<style>
+  :root { --bg: #f4f6f8; --panel: #fff; --text: #16202a; --muted: #5d6b78; --line: #dde3e9; --accent: #1d6fd8; --accent-ink: #fff;
+          --danger: #c0392b; --ok: #2e7d32; --chip: #eef2f6; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0b0f14; --panel: #131a22; --text: #eef2f6; --muted: #8b98a5; --line: #26303b; --accent: #6cb4ff; --accent-ink: #0b0f14;
+            --danger: #ff7b6e; --ok: #7bd389; --chip: #1c2530; }
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 640px; margin: 40px auto; padding: 0 16px; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 22px; }
+  h1 { font-size: 20px; margin: 0 0 4px; letter-spacing: -.01em; }
+  .muted { color: var(--muted); font-size: 13px; }
+  ol { padding-left: 20px; margin: 16px 0; }
+  li { margin: 4px 0; }
+  li.ok::marker { color: var(--ok); } li.err { color: var(--danger); }
+  button, a.button { font: inherit; border: 1px solid var(--line); background: var(--chip); color: var(--text); border-radius: 7px;
+                     padding: 8px 14px; cursor: pointer; text-decoration: none; display: inline-block; }
+  button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 14px; }
+  .note { background: var(--chip); border-radius: 8px; padding: 10px 14px; font-size: 13px; margin-top: 16px; }
+  .note p { margin: 4px 0; }
+  a { color: var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <section>
+    <h1>Install on TV <span class="muted" id="tvName"></span></h1>
+    <p class="muted">Builds the latest HomeBoard from GitHub with this TV's settings, then sends it to the TV's developer installer.</p>
+    <ol id="steps"></ol>
+    <button id="again" hidden>Try again</button>
+    <div id="ready" hidden>
+      <div class="row">
+        <button id="install" class="primary">Install on TV</button>
+        <a id="download" class="button" download="HomeBoard.zip">Download zip</a>
+      </div>
+      <div class="note">
+        <p><b>What happens next:</b> a new tab posts the app to the TV. The TV's installer only speaks plain http on your
+          home network, so your browser may warn that the form isn't secure: choose <b>Send anyway</b>.</p>
+        <p>The browser then asks you to sign in: user <b>rokudev</b> and your developer password. That goes straight to the
+          TV; this page never sees it.</p>
+        <p>If your browser won't send it, use <b>Download zip</b> and upload it at <a id="tvLink" target="_blank" rel="noopener noreferrer"></a>.</p>
+      </div>
+    </div>
+  </section>
+  <p class="muted"><a href="./">Back to the control panel</a></p>
+</main>
+<script src="deploy.js"></script>
+</body>
+</html>

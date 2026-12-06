@@ -13,9 +13,17 @@ const SECTION_NAMES = { top: "Top Stories", following: "Following" };
 const DEFAULT_SECTIONS = ["top", "following"];
 const sectionKey = (v) => String(v ?? "").trim().toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 40);
 const sectionName = (k) => SECTION_NAMES[k] || k.charAt(0).toUpperCase() + k.slice(1);
+// News tag icons, the same files and mapping as newsIcon() in NewsTicker.brs (images/ui/news/)
+const NEWS_ICONS = { top: "star", following: "bookmark", science: "atom", tech: "chip", ai: "sparkle",
+  finance: "chart", politics: "capitol", ethiopia: "flag-et" };
+const newsIcon = (k) => NEWS_ICONS[k] || "news";
+// Soft category colours for the tag text and icon, the same as sectionTint() in NewsTicker.brs
+const NEWS_TINTS = ["#8FD6CA", "#A9BEF2", "#C3B2F2", "#A3D4A6", "#F2AA9F", "#EBC98F"];
+const SECTION_COLORS = {};   // section key -> digest colour slot ("0".."5"), filled when the digest loads
+const sectionTint = (k) => { const n = parseInt(SECTION_COLORS[k], 10); return n >= 0 ? NEWS_TINTS[n % NEWS_TINTS.length] : ""; };
 const SPEEDS = { slow: 80, normal: 110, fast: 150 };   // px per second, same as the TV
 const SKIES = ["auto", "night", "dawn", "day", "dusk", "cloudy", "rain", "snow", "storm", "fog"];
-const SPOT_NAMES = { markets: "Markets", onthisday: "On this day", countdowns: "Countdowns", hourly: "Next 12 hours" };
+const SPOT_NAMES = { markets: "Markets", picture: "Picture of the day", trending: "Trending", onthisday: "On this day", countdowns: "Countdowns", hourly: "Next 12 hours" };
 const ALL_SPOT = Object.keys(SPOT_NAMES);
 const REPEATS = { "": "Once", weekly: "Weekly", biweekly: "Every 2 weeks", monthly: "Monthly", yearly: "Yearly" };
 let state = { notes: [], location: { name: "Home", latitude: "", longitude: "" },
@@ -277,7 +285,7 @@ async function previewFont(key) {
   renderTv(); startPass();   // re-measure the clock, labels and the crawl in the new font
 }
 const DEG = "\u00b0", DOT = "  \u00b7  ";
-let tv = { data: null, markets: null, otd: null, spotIdx: 0, otdOffset: 0 };
+let tv = { data: null, markets: null, otd: null, pic: null, trend: null, spotIdx: 0, otdOffset: 0 };
 
 function L(parent, text, x, y, w, h, size, bold, color, align = "left") {
   const e = el("div", { className: "l", textContent: text ?? "" });
@@ -441,6 +449,8 @@ function spotModules() {
   const out = [];
   for (const k of state.settings.spotlight.modules) {
     if (k === "markets") out.push(k);   // shown even without live data (the TV has it)
+    if (k === "picture" && tv.pic) out.push(k);   // any height, smaller when Coming up shows 3 events
+    if (k === "trending" && tv.trend && tv.trend.length) out.push(k);
     if (k === "onthisday" && tv.otd && tv.otd.items.length) out.push(k);
     if (k === "countdowns") out.push(k);
     if (k === "hourly" && tv.data && tv.data.weather && (tv.data.weather.next12 || []).length >= 2) out.push(k);
@@ -455,6 +465,8 @@ function drawSpotlight(root, cardY, cardH) {
   const W = 1104, H = cardH - 56, p = G(root, 92, cardY + 28);
   const key = mods[tv.spotIdx % mods.length];
   if (key === "markets") drawMarkets(p, W, H);
+  if (key === "picture") drawPicture(p, W, H);
+  if (key === "trending") drawTrending(p, W, H);
   if (key === "onthisday") drawOnThisDay(p, W, H);
   if (key === "countdowns") drawCountdowns(p, W, H);
   if (key === "hourly") drawHourly(p, W, H);
@@ -535,6 +547,63 @@ function drawCountdowns(p, W, H) {
     L(p, c.title, 190, y, W - 190 - 260, rowH, 40, true, C.text);
     L(p, new Date(c.dateKey + "T00:00:00").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }), W - 260, y, 260, rowH, 30, false, C.secondary, "right");
   });
+}
+
+// Picture of the day: the photo fills the height on the left, text beside it (mirrors drawPicture() in SpotlightPanel.brs)
+function drawPicture(p, W, H) {
+  const pic = tv.pic, aspect = pic.width / pic.height || 1.5, maxW = Math.floor(W * 0.62);
+  let imgH = H, imgW = Math.floor(H * aspect);
+  if (imgW > maxW) { imgW = maxW; imgH = Math.floor(maxW / aspect); }
+  const y0 = Math.floor((H - imgH) / 2);
+  R(p, 0, y0, imgW, imgH, "rgba(255,255,255,.05)");
+  const img = el("img", { src: pic.url, alt: pic.caption || "Picture of the day" });
+  Object.assign(img.style, { position: "absolute", left: "0", top: y0 + "px", width: imgW + "px", height: imgH + "px", objectFit: "contain" });
+  p.append(img);
+  const tx = imgW + 40, tw = W - tx, creditH = pic.credit ? 64 : 0, capH = imgH - 62 - creditH;
+  L(p, "PICTURE OF THE DAY", tx, y0, tw, 40, 28, true, C.heading);
+  if (pic.caption && capH >= 44) {
+    const c = L(p, pic.caption, tx, y0 + 62, tw, capH, 32, false, C.text);
+    Object.assign(c.style, { whiteSpace: "normal", lineHeight: "44px", display: "-webkit-box", webkitLineClamp: Math.floor(capH / 44), webkitBoxOrient: "vertical" });
+  }
+  if (creditH) {
+    const cr = L(p, pic.credit, tx, y0 + imgH - 56, tw, 56, 24, false, C.muted);
+    Object.assign(cr.style, { whiteSpace: "normal", lineHeight: "28px", display: "flex", alignItems: "flex-end" });
+  }
+}
+
+// Yesterday's most-read articles (mirrors drawTrending() in SpotlightPanel.brs)
+const viewsText = (v) => (v >= 1e6 ? (Math.round(v / 1e5) / 10).toFixed(1) + "M" : v >= 1000 ? Math.round(v / 1000) + "K" : String(v)) + " views";
+function drawTrending(p, W, H) {
+  L(p, "TRENDING ON WIKIPEDIA", 0, 0, 700, 40, 28, true, C.heading);
+  L(p, "Most read yesterday", W - 500, 0, 500, 40, 26, false, C.muted, "right");
+  const rowH = 80, count = Math.max(1, Math.floor((H - 58) / rowH));
+  tv.trend.slice(0, count).forEach((it, i) => {
+    const y = 58 + i * rowH;
+    if (i) R(p, 0, y, W, 1, "rgba(255,255,255,.08)");
+    L(p, String(i + 1), 0, y + 4, 50, 44, 34, true, C.warm);
+    L(p, it.title, 66, y + 4, W - 66 - 200, 44, 34, true, C.text);
+    if (it.desc) L(p, it.desc, 66, y + 44, W - 66 - 200, 30, 24, false, C.muted);
+    L(p, viewsText(it.views), W - 190, y + 4, 190, 44, 26, false, C.secondary, "right");
+  });
+}
+
+async function loadPicture() {
+  const now = new Date(), path = `${now.getFullYear()}/${String(now.getMonth() + 1).padStart(2, "0")}/${String(now.getDate()).padStart(2, "0")}`;
+  try {
+    const j = await fetch(`https://api.wikimedia.org/feed/v1/wikipedia/en/featured/${path}`).then((r) => r.json());
+    // trending: the same feed's most-read list (top 8, without standing list pages)
+    tv.trend = ((j.mostread || {}).articles || []).filter((a) => a.normalizedtitle && typeof a.views === "number"
+      && !/^(Deaths in |List )/.test(a.normalizedtitle)).slice(0, 8)
+      .map((a) => ({ title: a.normalizedtitle, desc: (a.description || "").slice(0, 80), views: a.views }));
+    const im = j.image || {}, th = im.thumbnail || {};
+    const url = String(th.source || "").split("?")[0];
+    if (!url.startsWith("https://") || !(th.width > 0) || !(th.height > 0)) throw new Error("no picture");
+    let caption = ((im.description || {}).text || "").replace(/\s+/g, " ").trim();
+    if (caption.length > 240) caption = caption.slice(0, 237).trim() + "...";
+    const artist = ((im.artist || {}).text || "").replace(/\s+/g, " ").trim().slice(0, 48), lic = (im.license || {}).type || "";
+    tv.pic = { url, width: th.width, height: th.height, caption, credit: [artist, lic].filter(Boolean).join("  ·  ") };
+  } catch { tv.pic = null; }
+  renderTv();
 }
 
 async function loadOnThisDay() {
@@ -749,7 +818,16 @@ function buildTvLayers() {
   stage.append(Object.assign(el("div", { id: "tvStatic", className: "r" }), { style: "left:0;top:0;width:1920px;height:1080px" }));
   const pill = crawl.pill = R(stage, 56, 1002, 256, 56, "rgba(255,255,255,.13)");
   Object.assign(pill.style, { borderRadius: "28px", boxShadow: "inset 0 0 0 1.5px rgba(255,255,255,.27)" });
-  crawl.tag = L(stage, "NEWS", 56, 1002, 256, 56, 26, true, C.white, "center");
+  // icon + name centred together in the pill (mirrors setTagText() in NewsTicker.brs)
+  crawl.tag = R(stage, 56, 1002, 256, 56, "transparent");
+  Object.assign(crawl.tag.style, { display: "flex", alignItems: "center", justifyContent: "center", gap: "10px", overflow: "hidden" });
+  // the icon is a mask filled with the text colour (like blendColor on the TV); flags show as images
+  crawl.tagIcon = el("span");
+  Object.assign(crawl.tagIcon.style, { width: "32px", height: "32px", flex: "none", backgroundSize: "32px 32px",
+    maskSize: "32px 32px", webkitMaskSize: "32px 32px", maskRepeat: "no-repeat", webkitMaskRepeat: "no-repeat" });
+  crawl.tagText = el("span");
+  Object.assign(crawl.tagText.style, { fontSize: "26px", fontWeight: "700", color: C.white, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" });
+  crawl.tag.append(crawl.tagIcon, crawl.tagText);
   const clip = el("div", { className: "r" });
   Object.assign(clip.style, { left: "336px", top: "980px", width: CLIP_W + "px", height: "100px", overflow: "hidden",
     maskImage: "linear-gradient(90deg, transparent 0, #000 72px, #000 calc(100% - 72px), transparent 100%)",
@@ -772,9 +850,18 @@ function crawlItem(title, meta, metaColor) {
   const dot = el("span"); Object.assign(dot.style, { display: "inline-block", width: "8px", height: "8px", background: "rgba(255,255,255,.4)", margin: "0 32px" });
   crawl.track.append(dot);
 }
-function setTag(text, warn) {
-  crawl.tag.textContent = text; crawl.tag.style.color = C.white;
-  Object.assign(crawl.pill.style, { background: warn ? "#FF5A4E" : "rgba(255,255,255,.13)", boxShadow: warn ? "none" : "inset 0 0 0 1.5px rgba(255,255,255,.27)" });
+function setTag(text, warn, icon = "", tint = "") {
+  const ink = tint || C.white;
+  crawl.tagText.textContent = text;
+  crawl.tagText.style.color = ink;
+  crawl.tagIcon.hidden = !icon;
+  if (icon) {
+    const url = `url(${ASSETS}news/${icon}.png)`, flag = icon.startsWith("flag-");
+    Object.assign(crawl.tagIcon.style, { backgroundImage: flag ? url : "none", backgroundColor: flag ? "transparent" : ink,
+      maskImage: flag ? "none" : url, webkitMaskImage: flag ? "none" : url });
+  }
+  Object.assign(crawl.pill.style, warn ? { background: "#FF5A4E", boxShadow: "none" }
+    : { background: "rgba(255,255,255,.13)", boxShadow: "inset 0 0 0 1.5px rgba(255,255,255,.27)" });
 }
 
 function startPass() {
@@ -783,21 +870,20 @@ function startPass() {
   // Severe weather warnings replace the news until they expire (mirrors NewsTicker.brs startWarningPass)
   const warnings = activeWarnings();
   if (warnings.length) {
-    setTag("WARNING", true);
+    setTag("WARNING", true, "warning");
     for (const a of warnings) { const u = untilText(a.ends); crawlItem(a.event, (u ? u + DOT : "") + "National Weather Service", "#FFB3AD"); }
     crawl.width = crawl.track.scrollWidth; crawl.x = CLIP_W;
     return;
   }
-  setTag("NEWS", false);
+  setTag("NEWS", false, "news");
   if (!keys.length) {
-    crawl.tag.textContent = "NEWS";
     crawl.track.append(span("Loading headlines...", 40, false, C.secondary));
     crawl.x = 0; crawl.width = 0; crawl.track.style.transform = "translateX(0)";
     return;
   }
   crawl.section = (crawl.section + 1) % keys.length;
   const key = keys[crawl.section];
-  crawl.tag.textContent = sectionName(key).toUpperCase();
+  setTag(sectionName(key).toUpperCase(), false, newsIcon(key), sectionTint(key));
   for (const it of news()[key]) crawlItem(it.title, it.source, C.accent);
   crawl.width = crawl.track.scrollWidth;
   crawl.x = CLIP_W;
@@ -1018,6 +1104,7 @@ async function fetchNews() {
   for (const b of j.blocks || []) {
     const key = b.kind === "top" ? "top" : b.kind === "follow" ? "following" : b.kind === "category" ? sectionKey(b.slug) : "";
     if (key && b.kind === "category" && b.name) SECTION_NAMES[key] = b.name;   // so the Display list offers it
+    if (key && b.kind === "category" && typeof b.color === "string") SECTION_COLORS[key] = b.color;
     if (key) out[key] = (b.stories || []).filter((st) => st.title).slice(0, CONFIG.maxStories).map((st) => ({ title: st.title, source: st.source || "", meta: meta(st) }));
   }
   return out;
@@ -1064,6 +1151,7 @@ async function load() {
   setStatus(board.updated ? "Up to date" : "");
   loadTvData();
   loadOnThisDay();
+  loadPicture();
   restartSpot();
 }
 
@@ -1117,6 +1205,71 @@ for (const [id, key] of [["locName", "name"], ["locLat", "latitude"], ["locLon",
   $(id).addEventListener("input", () => { state.location[key] = $(id).value; markDirty(); });
   if (key !== "name") $(id).addEventListener("change", loadTvData);
 }
+// ---------- TV: install the app from here (deploy.html does the work) ----------
+// The TV's IP, its read-only GitHub token and exact location stay in this browser's localStorage
+// only: never in board.json, never sent anywhere but GitHub (token check) and the TV itself.
+const TV_KEY = "homeboard.tv";
+function privateIp(v) {   // the same check as deploy.js: a private (home network) IPv4 address
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(String(v || "").trim());
+  if (!m) return "";
+  const o = m.slice(1).map(Number);
+  if (o.some((n) => n > 255)) return "";
+  const ok = o[0] === 10 || (o[0] === 192 && o[1] === 168) || (o[0] === 172 && o[1] >= 16 && o[1] <= 31);
+  return ok ? o.join(".") : "";
+}
+const loadTvSetup = () => { try { return JSON.parse(store.get(TV_KEY) || "null"); } catch { return null; } };
+function renderTvSetup(editing = false) {
+  const t = loadTvSetup();
+  $("tvForm").hidden = !editing;
+  $("tvCard").hidden = editing || !t;
+  $("tvNone").hidden = editing || !!t;
+  $("tvAdd").hidden = editing || !!t;
+  $("tvMsg").textContent = "";
+  if (t && !editing) {
+    $("tvIpShow").textContent = t.ip;
+    $("tvMeta").textContent = [t.zip ? "ZIP " + t.zip : "", t.latitude !== "" && t.longitude !== "" ? "exact location set" : "", "read-only token saved"].filter(Boolean).join(" · ");
+  }
+  if (editing) {
+    $("tvIp").value = t ? t.ip : "";
+    $("tvZip").value = t ? t.zip : "";
+    $("tvToken").value = "";
+    $("tvToken").placeholder = t ? "Saved (leave blank to keep)" : "github_pat_… (Contents: Read-only)";
+    $("tvLat").value = t ? t.latitude : state.location.latitude || "";
+    $("tvLon").value = t ? t.longitude : state.location.longitude || "";
+    $("tvIp").focus();
+  }
+}
+async function saveTvSetup() {
+  const old = loadTvSetup();
+  const msg = (text) => { $("tvMsg").textContent = text; };
+  const ip = privateIp($("tvIp").value);
+  if (!ip) return msg("Enter the TV's home-network IP address, like 10.0.0.92 (Roku: Settings > Network > About).");
+  const zip = $("tvZip").value.trim();
+  if (zip && !/^\d{5}$/.test(zip)) return msg("ZIP should be 5 digits, or leave it blank.");
+  const coord = (v, max) => { v = String(v).trim(); return v === "" ? "" : Number.isFinite(+v) && Math.abs(+v) <= max ? String(+(+v).toFixed(5)) : null; };
+  const latitude = coord($("tvLat").value, 90), longitude = coord($("tvLon").value, 180);
+  if (latitude === null || longitude === null) return msg("Latitude and longitude should be numbers, like 34.03 and -83.98.");
+  let token = $("tvToken").value.trim() || (old && old.token) || "";
+  if (!/^[A-Za-z0-9_]{20,255}$/.test(token)) return msg("Paste the TV's read-only GitHub token.");
+  if (token === store.get(TOKEN_KEY)) return msg("Use a separate read-only token for the TV, not the panel's own token (it can write).");
+  if (token !== (old && old.token)) {   // check the new token can read board.json, as package.ps1 does
+    msg("Checking the token…");
+    const r = await fetch(`https://api.github.com/repos/${CONFIG.repo}/contents/${CONFIG.path}`, { cache: "no-store",
+      headers: { Authorization: "Bearer " + token, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" } }).catch(() => null);
+    if (!r || !r.ok) return msg(`That token can't read board.json${r ? " (" + r.status + ")" : ""}. It needs Contents: Read-only on ${CONFIG.repo}.`);
+  }
+  store.set(TV_KEY, JSON.stringify({ ip, token, latitude, longitude, zip }));
+  renderTvSetup(false);
+}
+$("tvAdd").onclick = () => renderTvSetup(true);
+$("tvEdit").onclick = () => renderTvSetup(true);
+$("tvCancel").onclick = () => renderTvSetup(false);
+$("tvSave").onclick = saveTvSetup;
+$("tvForm").addEventListener("keydown", (e) => { if (e.key === "Enter") saveTvSetup(); });
+$("tvRemove").onclick = () => { if (confirm("Remove this TV and its token from this browser?")) { store.del(TV_KEY); renderTvSetup(false); } };
+$("tvInstall").onclick = () => window.open("deploy.html", "_blank", "noopener");
+renderTvSetup(false);
+
 $("signinBtn").onclick = async () => {
   const token = $("tokenInput").value.trim();
   if (!token) return;
@@ -1124,7 +1277,7 @@ $("signinBtn").onclick = async () => {
   await load();
 };
 $("tokenInput").addEventListener("keydown", (e) => { if (e.key === "Enter") $("signinBtn").click(); });
-$("signout").onclick = () => { if (dirty && !confirm("Discard unsaved changes and sign out?")) return; store.del(TOKEN_KEY); setDirty(false); showSignin("Signed out. The token was removed from this device.", { ok: true }); };
+$("signout").onclick = () => { if (dirty && !confirm("Discard unsaved changes and sign out?")) return; store.del(TOKEN_KEY); store.del(TV_KEY); renderTvSetup(false); setDirty(false); showSignin("Signed out. Your token and TV details were removed from this device.", { ok: true }); };
 document.addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && e.key === "s") { e.preventDefault(); if (dirty) save(); } });
 window.addEventListener("beforeunload", (e) => { if (dirty) { e.preventDefault(); e.returnValue = ""; } });
 buildTvLayers();

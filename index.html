@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; manifest-src 'self'; worker-src 'self'; connect-src https://api.github.com https://api.open-meteo.com https://air-quality-api.open-meteo.com https://api.weather.gov https://news.nahamus.com https://api.wikimedia.org; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; manifest-src 'self'; worker-src 'self'; connect-src https://api.github.com https://api.open-meteo.com https://air-quality-api.open-meteo.com https://api.weather.gov https://news.nahamus.com https://api.wikimedia.org; img-src 'self' data: https://thumb.wikimedia.org https://upload.wikimedia.org; font-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="robots" content="noindex">
 <title>HomeBoard Control</title>
 <!-- Installable app (PWA): Add to Home Screen on iOS/Android, Install on desktop Chrome/Edge -->
@@ -60,7 +60,7 @@
   button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   button.icon { padding: 4px 8px; line-height: 1; }
   button:disabled { opacity: .4; cursor: default; }
-  input[type=text], input[type=date], input[type=time], input[type=number] {
+  input[type=text], input[type=date], input[type=time], input[type=number], #tvToken {
     font: inherit; color: var(--text); background: var(--input); border: 1px solid var(--line);
     border-radius: 6px; padding: 6px 8px; width: 100%; min-width: 0; }
   input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
@@ -176,6 +176,11 @@
   .signin-msg:empty { display: none; }
   .signin-msg.ok { color: var(--ok); }
   .fineprint { color: var(--muted); font-size: 12px; margin: 18px 0 0; }
+  .tv-card { display: grid; gap: 12px; }
+  .tv-meta { color: var(--muted); font-size: 13px; margin-left: 6px; }
+  .tv-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+  .tv-card .tv-actions { margin-top: 0; }
+  #tvForm .loc { max-width: 560px; }
   .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .loc { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .loc label { font-size: 12px; color: var(--muted); display: grid; gap: 3px; }
@@ -326,6 +331,38 @@
       </div>
     </div>
     <p class="sub">Chips show in the order you tap them.</p>
+  </section>
+
+  <section id="tvSection">
+    <div class="card-head">
+      <h2>TV</h2>
+      <button id="tvAdd" class="primary-soft">+ Add TV</button>
+    </div>
+    <p class="hint" id="tvNone">Add your Roku to install or update HomeBoard on it from here, no script needed.</p>
+    <div id="tvCard" class="tv-card" hidden>
+      <div><b id="tvIpShow"></b> <span class="tv-meta" id="tvMeta"></span></div>
+      <div class="tv-actions">
+        <button id="tvInstall" class="primary" title="Build the latest version from GitHub and send it to the TV">Install latest version</button>
+        <button id="tvEdit">Edit</button>
+        <button id="tvRemove">Remove</button>
+      </div>
+    </div>
+    <div id="tvForm" hidden>
+      <div class="loc">
+        <label>TV IP address<input id="tvIp" type="text" inputmode="decimal" placeholder="10.0.0.92" autocomplete="off" spellcheck="false"></label>
+        <label>ZIP (pollen, optional)<input id="tvZip" type="text" inputmode="numeric" maxlength="5" placeholder="30043" autocomplete="off"></label>
+        <label class="wide">TV read-only token<input id="tvToken" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="github_pat_… (Contents: Read-only)"></label>
+        <label>Latitude<input id="tvLat" type="text" inputmode="decimal" placeholder="34.03" autocomplete="off"></label>
+        <label>Longitude<input id="tvLon" type="text" inputmode="decimal" placeholder="-83.98" autocomplete="off"></label>
+      </div>
+      <div class="tv-actions">
+        <button id="tvSave" class="primary">Save</button>
+        <button id="tvCancel">Cancel</button>
+      </div>
+      <p class="signin-msg" id="tvMsg" role="alert"></p>
+    </div>
+    <p class="fineprint">The TV's address, token and exact location are kept only in this browser, never saved to GitHub.
+      Installing builds the app from the code on GitHub (main) and needs the TV in developer mode.</p>
   </section>
 
   <details class="account">
