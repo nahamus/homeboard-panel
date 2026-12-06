@@ -126,8 +126,8 @@ async function prepare() {
   let tv = null; try { tv = JSON.parse(store.get(TV_KEY) || "null"); } catch {}
   if (!token) return fail("Sign in to the control panel first.");
   const ip = tv && privateIp(tv.ip);
-  if (!ip) return fail("Add your TV in the control panel first (TV card).");
-  if (!goodToken(tv.token)) return fail("The TV needs a fine-grained read-only token (github_pat_…): set it with Edit in the panel's TV card.");
+  if (!ip) return fail("Add your TV in the control panel first (Account › TV).");
+  if (!goodToken(tv.token)) return fail("The TV needs a fine-grained read-only token (github_pat_…): set it with Edit under Account › TV in the panel.");
   $("tvName").textContent = ip;
 
   try {
@@ -148,14 +148,14 @@ async function prepare() {
 
     // The TV token has to be able to read board.json, or the TV shows no events (as package.ps1 checks)
     try { await gh(`contents/${BOARD_PATH}`, tv.token); }
-    catch (e) { return fail(`The TV token can't read board.json (${e.status || "network error"}). Check it in the TV card: Contents read-only on ${REPO}, not expired.`); }
+    catch (e) { return fail(`The TV token can't read board.json (${e.status || "network error"}). Check it under Account › TV: Contents read-only on ${REPO}, not expired.`); }
     // ...and can't write (a fine-grained token's permissions can be edited after it's made). Nothing is
     // created: a branch at a commit that doesn't exist gets 422 if the token may write, 403 if not.
     const probe = await fetch(`https://api.github.com/repos/${REPO}/git/refs`, { method: "POST", cache: "no-store",
       headers: { Authorization: "Bearer " + tv.token, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "Content-Type": "application/json" },
       body: JSON.stringify({ ref: "refs/heads/homeboard-write-probe", sha: "0".repeat(40) }) }).catch(() => null);
     if (!probe || probe.status !== 403) return fail(probe && probe.status === 422
-      ? "The TV token can write to the repo. Give the TV a read-only token (Contents: Read-only) in the TV card before installing."
+      ? "The TV token can write to the repo. Give the TV a read-only token (Contents: Read-only) under Account › TV before installing."
       : "Couldn't confirm the TV token is read-only. Check your connection and try again.");
     step("TV token can read board.json and can't write", "ok");
 

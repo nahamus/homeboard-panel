@@ -53,6 +53,9 @@ const toB64 = (text) => { const bytes = new TextEncoder().encode(text); let bin 
 const fromB64 = (b64) => new TextDecoder().decode(Uint8Array.from(atob(b64.replace(/\s/g, "")), (c) => c.charCodeAt(0)));
 
 // Same cleanup the TV expects (and the old local server did).
+// The preview location is only used for the preview's weather, and board.json lives in GitHub:
+// keep it to 2 decimals (about 1 km). The TV's exact location stays in this browser (Account › TV).
+const coarse = (v) => { const x = parseFloat(String(v ?? "").trim()); return Number.isFinite(x) && Math.abs(x) <= 180 ? String(Math.round(x * 100) / 100) : ""; };
 function cleanBoard(b) {
   const t = (v, n) => String(v ?? "").trim().slice(0, n);
   const notes = (b.notes || []).filter((n) => n && t(n.title, 200) && t(n.date, 10)).map((n) => ({
@@ -76,7 +79,7 @@ function cleanBoard(b) {
   const message = t(mg.text, 160) && (!msgUntil || msgUntil * 1000 > Date.now())
     ? { text: t(mg.text, 160), sentAt: Math.floor(+mg.sentAt) || 0, until: msgUntil } : null;
   return { notes, settings: { ticker: { sections, speed }, sky, spotlight: { modules, tickers, seconds }, night },
-           location: { name: t(loc.name, 60) || "Home", latitude: t(loc.latitude, 20), longitude: t(loc.longitude, 20) },
+           location: { name: t(loc.name, 60) || "Home", latitude: coarse(loc.latitude), longitude: coarse(loc.longitude) },
            ...(message ? { message } : {}) };
 }
 
@@ -159,6 +162,24 @@ function renderNightSettings() {
   $("nightTimes").hidden = !n.enabled;
 }
 
+// One-line summaries shown next to folded section headings
+const clip = (s, n = 48) => (s.length > n ? s.slice(0, n - 1).trimEnd() + "…" : s);
+const hhmmText = (s) => { const m = clockMin(s); return m < 0 ? "" : hm(Math.floor(m / 60), m % 60); };
+function renderSummaries() {
+  const m = state.message && (state.message.pending || activeMessage()) ? state.message : null;
+  $("msgSum").textContent = !m ? "None" : m.pending ? `Not sent yet: “${clip(m.text)}”`
+    : `On the TV${m.until ? " until " + clockText(m.until) : ""}: “${clip(m.text)}”`;
+  const upcoming = state.notes.filter((n) => n.title && !isPast(n)), shown = upcoming.filter((n) => n.show);
+  const key = (n) => eventDate(n) + " " + (n.time || "");
+  const next = shown.slice().sort((a, b) => key(a).localeCompare(key(b)))[0];
+  const hidden = upcoming.length - shown.length;
+  $("eventsSum").textContent = (next ? `${shown.length} upcoming · next ${prettyDate(eventDate(next))}` : "No upcoming events")
+    + (hidden ? ` · ${hidden} hidden` : "");
+  const st = state.settings, n = st.night;
+  $("displaySum").textContent = [`${$("sky").selectedOptions[0] ? $("sky").selectedOptions[0].textContent : "Automatic"} sky`,
+    n.enabled ? `night ${hhmmText(n.start)}–${hhmmText(n.end)}` : "night mode off",
+    `${st.ticker.sections.length} news`, `${st.spotlight.modules.length} spotlight`].join(" · ");
+}
 function setStatus(text, cls = "") { const s = $("status"); s.textContent = text; s.className = "status " + cls; }
 function setDirty(on) {
   dirty = on; $("save").disabled = !on; $("cancel").disabled = !on; $("cancel").hidden = !on; $("tvDirty").hidden = !on;
@@ -178,6 +199,7 @@ function cancelChanges() {
 
 // Past events sit in a collapsed group under the upcoming ones (panel only, not saved).
 let showPastEvents = false;
+const openNotes = new WeakSet();   // events opened for editing on a phone (not saved)
 function renderNotes() {
   const box = $("notes"); box.replaceChildren();
   if (!state.notes.length) { box.append(el("div", { className: "empty", textContent: "No events yet." })); }
@@ -202,9 +224,19 @@ function noteRow(n, i) {
   const row = el("div", { className: rowClass(n) });
   const next = el("div", { className: "next" });
   const showNext = () => { const k = n.repeat && n.date ? eventDate(n) : ""; next.textContent = k && k !== n.date ? `Next: ${prettyDate(k)}` : ""; next.hidden = !next.textContent; };
+  // Phones show each event as one line (title + when) that opens for editing
+  const sum = el("button", { type: "button", className: "note-sum" });
+  const sumText = () => {
+    const when = n.date ? prettyDate(n.repeat ? eventDate(n) : n.date) : "No date";
+    const at = n.time ? " · " + hhmmText(n.time) : "";
+    sum.replaceChildren(el("span", { className: "what" }, el("b", { textContent: n.title || "Untitled" }),
+      el("small", { textContent: when + at + (n.repeat ? " · " + REPEATS[n.repeat] : "") + (n.details ? " · " + n.details : "") })));
+  };
+  const setOpen = (o) => { row.classList.toggle("open", o); sum.setAttribute("aria-expanded", String(o)); o ? openNotes.add(n) : openNotes.delete(n); };
+  sum.addEventListener("click", () => setOpen(!row.classList.contains("open")));
   const bind = (input, key) => { input.addEventListener("input", () => {
     n[key] = input.type === "checkbox" ? input.checked : input.value;
-    row.className = rowClass(n); showNext(); markDirty(); }); return input; };
+    row.className = rowClass(n) + (openNotes.has(n) ? " open" : ""); showNext(); sumText(); markDirty(); }); return input; };
   const show = bind(el("input", { type: "checkbox", checked: n.show, title: "Show on TV" }), "show");
   const title = bind(el("input", { type: "text", value: n.title, placeholder: "Title", className: "title" }), "title");
   const date = bind(el("input", { type: "date", value: n.date, required: true, className: "date" }), "date");
@@ -214,15 +246,17 @@ function noteRow(n, i) {
   repeat.value = n.repeat || "";
   const details = bind(el("input", { type: "text", value: n.details, placeholder: "Details (optional)", className: "details" }), "details");
   const del = el("button", { className: "icon del", textContent: "✕", title: "Delete", onclick: () => { state.notes.splice(i, 1); renderNotes(); markDirty(); } });
-  row.append(el("label", { className: "show", title: "Show on TV" }, show), title, date, time, repeat, details, el("div", { className: "row-actions" }, del), next);
-  showNext();
+  row.append(el("label", { className: "show", title: "Show on TV" }, show), sum, title, date, time, repeat, details, el("div", { className: "row-actions" }, del), next);
+  showNext(); sumText(); setOpen(openNotes.has(n));
   return row;
 }
 
 const sortEvents = () => state.notes.sort((a, b) => (eventDate(a) + " " + (a.time || "")).localeCompare(eventDate(b) + " " + (b.time || "")));
 
 function addEvent() {
-  state.notes.push({ show: true, title: "", date: todayKey(), time: "", details: "", repeat: "" });
+  const n = { show: true, title: "", date: todayKey(), time: "", details: "", repeat: "" };
+  openNotes.add(n);   // a new event opens for editing on phones
+  state.notes.push(n);
   renderNotes(); markDirty();
   const inputs = $("notes").querySelectorAll("input.title"); inputs[inputs.length - 1].focus();
 }
@@ -787,6 +821,7 @@ function tomorrowNote() {
 let tvFrame = 0;
 function renderTv() { if (!tvFrame) tvFrame = requestAnimationFrame(() => { tvFrame = 0; renderTvNow(); }); }
 function renderTvNow() {
+  renderSummaries();
   const root = $("tvStatic");
   if (!root) return;
   renderSky();
@@ -1146,7 +1181,7 @@ async function load() {
   savedBoard = board; state = cleanBoard(board);
   $("signin").hidden = true; $("app").hidden = false; $("save").hidden = false; $("cancel").hidden = false; setDirty(false); document.body.classList.add("signed-in");
   $("pubRepo").textContent = `${CONFIG.repo}/${CONFIG.path}`;
-  $("pubWhen").textContent = board.updated ? "· last saved " + new Date(board.updated).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "";
+  $("pubWhen").textContent = board.updated ? "last saved " + new Date(board.updated).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "";
   fitTv(); renderAll();
   setStatus(board.updated ? "Up to date" : "");
   loadTvData();
@@ -1164,7 +1199,7 @@ async function save() {
   } catch (e) { setDirty(true); setStatus("Save failed: " + e.message, "err"); return; }
   if (res.status === 200 || res.status === 201) {
     sha = res.json.content.sha; savedBoard = board; state = cleanBoard(board); setDirty(false);
-    $("pubWhen").textContent = "· last saved " + new Date(board.updated).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+    $("pubWhen").textContent = "last saved " + new Date(board.updated).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
     renderAll();
     setStatus("Saved. The TV picks it up within about 30 seconds.", "ok");
     setTimeout(() => { if (!dirty) setStatus("Up to date"); }, 4000);
@@ -1203,8 +1238,24 @@ for (const [id, key] of [["previewRain", "previewRain"], ["previewHourly", "prev
 $("nightPreview").onclick = () => { tv.previewNight = !tv.previewNight; $("nightPreview").setAttribute("aria-pressed", String(tv.previewNight)); renderTv(); };
 for (const [id, key] of [["locName", "name"], ["locLat", "latitude"], ["locLon", "longitude"]]) {
   $(id).addEventListener("input", () => { state.location[key] = $(id).value; markDirty(); });
-  if (key !== "name") $(id).addEventListener("change", loadTvData);
+  if (key !== "name") $(id).addEventListener("change", () => { $(id).value = state.location[key] = coarse($(id).value); loadTvData(); });
 }
+// ---------- Foldable sections (Message, Events, Display): collapsed by default; the ones you open
+// are remembered on this device ----------
+const OPEN_KEY = "homeboard.opened";
+{
+  let opened; try { opened = new Set(JSON.parse(store.get(OPEN_KEY) || "[]")); } catch { opened = new Set(); }
+  for (const btn of document.querySelectorAll("button.fold")) {
+    const sec = btn.closest("section");
+    const set = (f) => { sec.classList.toggle("folded", f); btn.setAttribute("aria-expanded", String(!f)); };
+    const remember = (f) => { set(f); f ? opened.delete(sec.id) : opened.add(sec.id); store.set(OPEN_KEY, JSON.stringify([...opened])); };
+    set(!opened.has(sec.id));
+    btn.addEventListener("click", () => remember(!sec.classList.contains("folded")));
+    // A head button such as + Add opens its section first
+    for (const other of sec.querySelectorAll(".card-head button:not(.fold)")) other.addEventListener("click", () => remember(false), { capture: true });
+  }
+}
+
 // ---------- TV: install the app from here (deploy.html does the work) ----------
 // The TV's IP, its read-only GitHub token and exact location stay in this browser's localStorage
 // only: never in board.json, never sent anywhere but GitHub (token check) and the TV itself.

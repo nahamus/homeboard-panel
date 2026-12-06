@@ -68,19 +68,30 @@
     border-radius: 6px; padding: 6px 8px; width: 100%; min-width: 0; }
   input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
   select { font: inherit; color: var(--text); background: var(--input); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
-  .note { display: grid; grid-template-columns: 22px minmax(0, 2fr) 150px 124px 140px minmax(0, 1.5fr) 36px;
+  .note { display: grid; grid-template-columns: 40px minmax(0, 2fr) 150px 124px 140px minmax(0, 1.5fr) 36px;
           gap: 8px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
   .note.head { border-top: 0; color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; padding-top: 0; }
+  .note.head span:first-child { text-align: center; }
   .note.hidden input[type=text] { opacity: .5; }
   .note.past input { text-decoration: line-through; opacity: .55; }
   .note .next { grid-column: 2 / -1; color: var(--muted); font-size: 12px; margin-top: -4px; }
   select.repeat { width: 100%; min-width: 0; }
   .row-actions { display: flex; gap: 4px; }
   .note label.show { display: flex; align-items: center; justify-content: center; align-self: stretch; cursor: pointer; }
+  button.note-sum { display: none; }
   @media (max-width: 700px) {
-    /* each event: [show] title [x] / date time / repeat / details */
-    .note { grid-template-columns: 30px minmax(0, 1.3fr) minmax(0, .7fr) 44px;
-            grid-template-areas: "show title title del" ". date time time" ". repeat repeat repeat" ". details details details" ". next next next"; }
+    /* each event is one line ([show] title + when); tap it to edit: title [x] / date time / repeat / details */
+    .note { grid-template-columns: 30px minmax(0, 1.3fr) minmax(0, .7fr) 44px; grid-template-areas: "show sum sum sum"; }
+    .note.open { grid-template-areas: "show sum sum del" ". title title title" ". date time time" ". repeat repeat repeat" ". details details details" ". next next next"; }
+    .note:not(.open) > :not(label.show):not(.note-sum) { display: none; }
+    button.note-sum { grid-area: sum; display: flex; align-items: center; gap: 10px; text-align: left; min-width: 0; width: 100%;
+                      background: none; border: 0; padding: 2px 0; min-height: 44px; border-radius: 6px; }
+    .note-sum .what { display: grid; min-width: 0; flex: 1; }
+    .note-sum b, .note-sum small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .note-sum small { color: var(--muted); font-size: 13px; }
+    .note-sum::after { content: ""; border-left: 6px solid var(--muted); border-top: 5px solid transparent; border-bottom: 5px solid transparent; flex: none; transition: transform .15s; }
+    .note.open .note-sum::after { transform: rotate(90deg); }
+    .note.hidden .note-sum b { opacity: .5; } .note.past .note-sum .what { text-decoration: line-through; opacity: .55; }
     .note label.show { grid-area: show; } .note .title { grid-area: title; } .note .row-actions { grid-area: del; }
     .note .date { grid-area: date; } .note .time { grid-area: time; } .note select.repeat { grid-area: repeat; }
     .note .details { grid-area: details; } .note .next { grid-area: next; margin-top: 0; }
@@ -95,6 +106,21 @@
   /* Card title rows: heading on the left, small actions on the right */
   .card-head { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; min-height: 32px; }
   .card-head h2 { margin: 0; flex: 1; }
+  /* Foldable sections: the heading is a button; collapsed by default (no flash before app.js runs), opened ones remembered per browser */
+  button.fold { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; border-radius: 6px; padding: 2px 4px 2px 0; }
+  button.fold::before { content: ""; border-left: 6px solid currentColor; border-top: 5px solid transparent; border-bottom: 5px solid transparent;
+                        opacity: .55; transform: rotate(90deg); transition: transform .15s; }
+  section.folded button.fold::before { transform: none; }
+  button.fold:hover::before { opacity: .9; }
+  button.fold:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  section.folded > :not(.card-head) { display: none !important; }
+  section.folded { padding-top: 14px; padding-bottom: 14px; }
+  section.folded .card-head { margin-bottom: 0; }
+  /* One-line summary next to a folded heading (Account's "last saved" shows open or folded) */
+  .fold-sum { color: var(--muted); font-weight: 400; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  section:not(.folded) .fold-sum:not(.keep) { display: none; }
+  .card-head h2 { min-width: 0; } .card-head h2 button.fold { max-width: 100%; }
+  #accountSection #signout { margin-top: 18px; }
   .sub { color: var(--muted); font-size: 13px; margin: 10px 0 0; }
   .sub:empty { display: none; }
   .sub b { color: var(--warm); font-weight: 600; }
@@ -139,11 +165,6 @@
   .times { display: flex; align-items: center; gap: 8px; margin-top: 8px; color: var(--muted); font-size: 13px; }
   .times input { flex: 1; }
   /* Account: collapsed by default */
-  details.account { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 20px; }
-  details.account summary { cursor: pointer; font-weight: 600; font-size: 15px; list-style-position: inside; }
-  details.account summary span { color: var(--muted); font-weight: 400; font-size: 13px; margin-left: 8px; }
-  details.account[open] summary { margin-bottom: 14px; }
-  details.account #signout { margin-top: 14px; }
   .tv-frame { background: #000; border-radius: 12px; padding: 8px; }
   /* Flash message */
   .msg-row { display: grid; grid-template-columns: minmax(0, 1fr) 150px auto; gap: 8px; }
@@ -179,6 +200,10 @@
   .signin-msg:empty { display: none; }
   .signin-msg.ok { color: var(--ok); }
   .fineprint { color: var(--muted); font-size: 12px; margin: 18px 0 0; }
+  .acct-tv { border-top: 1px solid var(--line); margin-top: 18px; }
+  .acct-head { display: flex; align-items: center; gap: 8px; margin: 14px 0 8px; }
+  .acct-head h3 { margin: 0; flex: 1; }
+  .acct-tv .hint { margin-bottom: 0; }
   .tv-card { display: grid; gap: 12px; }
   .tv-meta { color: var(--muted); font-size: 13px; margin-left: 6px; }
   .tv-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
@@ -188,6 +213,7 @@
   .loc { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .loc label { font-size: 12px; color: var(--muted); display: grid; gap: 3px; }
   .loc label.wide { grid-column: 1 / -1; }
+  .loc input { font-size: 15px; }
   /* ---- Phones and touch screens (the TV preview's own styles are untouched) ---- */
   button, input, select, label { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
   @media (max-width: 700px), (pointer: coarse) {
@@ -217,7 +243,6 @@
     .chip { padding: 9px 14px; font-size: 15px; min-height: 40px; }
     button.toggle, button.link, button.primary-soft { min-height: 36px; }
     .tv-section .card-head button.icon { width: 40px; height: 36px; min-height: 0; min-width: 0; }
-    details.account { padding: 16px 14px; border-radius: 14px; }
     .loc label { font-size: 13px; }
     #signin { margin: 8vh 12px 24px; padding: 28px 18px; }
     #signin button, #signout { width: 100%; }
@@ -277,8 +302,8 @@
       <div class="tv-viewport" id="tvViewport"><div class="tv" id="tv"></div></div></div>
   </section>
 
-  <section id="msgSection">
-    <div class="card-head"><h2>Message</h2></div>
+  <section id="msgSection" class="folded">
+    <div class="card-head"><h2><button class="fold" aria-expanded="false" aria-controls="msgSection">Message<span class="fold-sum" id="msgSum"></span></button></h2></div>
     <div class="msg-row">
       <input id="msgText" type="text" maxlength="160" placeholder="Flash a message, e.g. Dinner's ready!" autocomplete="off" aria-label="Message">
       <select id="msgFor" aria-label="Show for">
@@ -290,17 +315,17 @@
     <p class="sub" id="msgState"></p>
   </section>
 
-  <section>
+  <section id="eventsSection" class="folded">
     <div class="card-head">
-      <h2>Events</h2>
+      <h2><button class="fold" aria-expanded="false" aria-controls="eventsSection">Events<span class="fold-sum" id="eventsSum"></span></button></h2>
       <button id="addEvent" class="primary-soft">+ Add</button>
     </div>
-    <div class="note head"><span></span><span>Title</span><span>Date</span><span>Time</span><span>Repeat</span><span>Details</span><span></span></div>
+    <div class="note head"><span title="Show on the TV">Show</span><span>Title</span><span>Date</span><span>Time</span><span>Repeat</span><span>Details</span><span></span></div>
     <div id="notes"></div>
   </section>
 
-  <section>
-    <div class="card-head"><h2>Display</h2></div>
+  <section id="displaySection" class="folded">
+    <div class="card-head"><h2><button class="fold" aria-expanded="false" aria-controls="displaySection">Display<span class="fold-sum" id="displaySum"></span></button></h2></div>
     <div class="groups">
       <div class="group">
         <h3>Sky</h3>
@@ -336,48 +361,44 @@
     <p class="sub">Chips show in the order you tap them.</p>
   </section>
 
-  <section id="tvSection">
-    <div class="card-head">
-      <h2>TV</h2>
-      <button id="tvAdd" class="primary-soft">+ Add TV</button>
-    </div>
-    <p class="hint" id="tvNone">Add your Roku to install or update HomeBoard on it from here, no script needed.</p>
-    <div id="tvCard" class="tv-card" hidden>
-      <div><b id="tvIpShow"></b> <span class="tv-meta" id="tvMeta"></span></div>
-      <div class="tv-actions">
-        <button id="tvInstall" class="primary" title="Build the latest version from GitHub and send it to the TV">Install on TV</button>
-        <button id="tvEdit">Edit</button>
-        <button id="tvRemove">Remove</button>
-      </div>
-    </div>
-    <div id="tvForm" hidden>
-      <div class="loc">
-        <label>TV IP address<input id="tvIp" type="text" inputmode="decimal" placeholder="10.0.0.92" autocomplete="off" spellcheck="false"></label>
-        <label>ZIP (pollen, optional)<input id="tvZip" type="text" inputmode="numeric" maxlength="5" placeholder="30043" autocomplete="off"></label>
-        <label class="wide">TV read-only token<input id="tvToken" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="github_pat_… (Contents: Read-only)"></label>
-        <label>Latitude<input id="tvLat" type="text" inputmode="decimal" placeholder="34.03" autocomplete="off"></label>
-        <label>Longitude<input id="tvLon" type="text" inputmode="decimal" placeholder="-83.98" autocomplete="off"></label>
-      </div>
-      <div class="tv-actions">
-        <button id="tvSave" class="primary">Save</button>
-        <button id="tvCancel">Cancel</button>
-      </div>
-      <p class="signin-msg" id="tvMsg" role="alert"></p>
-    </div>
-    <p class="fineprint">The TV's address, token and exact location are kept only in this browser, never saved to GitHub.
-      Installing builds the app from the code on GitHub (main) and needs the TV in developer mode.</p>
-  </section>
-
-  <details class="account">
-    <summary>Account <span id="pubWhen"></span></summary>
+  <section id="accountSection" class="folded">
+    <div class="card-head"><h2><button class="fold" aria-expanded="false" aria-controls="accountSection">Account<span class="fold-sum keep" id="pubWhen"></span></button></h2></div>
     <div class="loc">
       <label class="wide">Preview location<input id="locName" type="text" placeholder="Home"></label>
       <label>Latitude<input id="locLat" type="text" inputmode="decimal" placeholder="34.03"></label>
       <label>Longitude<input id="locLon" type="text" inputmode="decimal" placeholder="-83.98"></label>
     </div>
     <p class="sub">Used only for the preview's weather. Saves go to <span id="pubRepo"></span>.</p>
+    <div class="acct-tv">
+      <div class="acct-head"><h3>TV</h3><button id="tvAdd" class="primary-soft">+ Add TV</button></div>
+      <p class="hint" id="tvNone">Add your Roku to install or update HomeBoard on it from here. Only needed when the TV app's code changes: saves reach the TV on their own.</p>
+      <div id="tvCard" class="tv-card" hidden>
+        <div><b id="tvIpShow"></b> <span class="tv-meta" id="tvMeta"></span></div>
+        <div class="tv-actions">
+          <button id="tvInstall" class="primary" title="Build the latest version from GitHub and send it to the TV">Install on TV</button>
+          <button id="tvEdit">Edit</button>
+          <button id="tvRemove">Remove</button>
+        </div>
+      </div>
+      <div id="tvForm" hidden>
+        <div class="loc">
+          <label>TV IP address<input id="tvIp" type="text" inputmode="decimal" placeholder="10.0.0.92" autocomplete="off" spellcheck="false"></label>
+          <label>ZIP (pollen, optional)<input id="tvZip" type="text" inputmode="numeric" maxlength="5" placeholder="30043" autocomplete="off"></label>
+          <label class="wide">TV read-only token<input id="tvToken" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="github_pat_… (Contents: Read-only)"></label>
+          <label>Latitude<input id="tvLat" type="text" inputmode="decimal" placeholder="34.03" autocomplete="off"></label>
+          <label>Longitude<input id="tvLon" type="text" inputmode="decimal" placeholder="-83.98" autocomplete="off"></label>
+        </div>
+        <div class="tv-actions">
+          <button id="tvSave" class="primary">Save</button>
+          <button id="tvCancel">Cancel</button>
+        </div>
+        <p class="signin-msg" id="tvMsg" role="alert"></p>
+      </div>
+      <p class="sub">The TV's address, token and exact location are kept only in this browser, never saved to GitHub.
+        Installing builds the app from the code on GitHub (main) and needs the TV in developer mode.</p>
+    </div>
     <button id="signout">Sign out on this device</button>
-  </details>
+  </section>
 </main>
 
 <script src="app.js"></script>
