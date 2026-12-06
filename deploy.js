@@ -6,11 +6,14 @@
 //      images, fonts).
 //   2. Adds config/config.local.json from the TV details saved in this browser (the TV's
 //      read-only token, exact location, ZIP) and builds the sideload zip.
-//   3. You download the zip and pick it again (so the browser sends a file from disk: after its
-//      "form is not secure" warning it re-reads the upload, and a file that only lived in the page
-//      arrives empty). This page checks it's the zip it just built, then posts it to the TV's
-//      developer installer (http://<tv>/plugin_install) in a new tab. The browser asks for the
-//      developer password in its own sign-in box: this page never sees it, and nothing stores it.
+//   3. Sends it straight to the TV's developer installer (http://<tv>/plugin_install) as a
+//      background request. The browser asks, the first time, to allow this site to reach devices on
+//      your local network (Chrome/Edge "Local Network Access"), then for the developer password in
+//      its own sign-in box: this page never sees it, and nothing stores it. The TV's reply can't be
+//      read from here (it sends no CORS headers), so the TV restarting HomeBoard is the confirmation.
+//   4. By hand, if that's blocked: download the zip and pick it again (so the browser sends a file
+//      from disk: after its "form is not secure" warning it re-reads the upload, and a file that
+//      only lived in the page arrives empty), then post it to the installer in a new tab.
 //
 // The TV details (IP, token, location) live only in this browser's localStorage, written by the
 // panel's TV card (app.js). Nothing here is sent anywhere but GitHub (to read the code) and the
@@ -33,7 +36,19 @@ function privateIp(v) {
   const ok = o[0] === 10 || (o[0] === 192 && o[1] === 168) || (o[0] === 172 && o[1] >= 16 && o[1] <= 31);
   return ok ? o.join(".") : "";
 }
-const goodToken = (t) => /^[A-Za-z0-9_]{20,255}$/.test(String(t || ""));
+// A fine-grained token only (github_pat_): a classic one reaches every repo you can.
+const goodToken = (t) => /^github_pat_[A-Za-z0-9_]{20,250}$/.test(String(t || ""));
+
+// deploy.html's own policy allows http: (the TV's address isn't known in advance). Narrow it to this
+// TV's address alone, before any request: a second policy only ever tightens the first.
+{
+  let saved = null; try { saved = JSON.parse(store.get(TV_KEY) || "null"); } catch {}
+  const ip = saved && privateIp(saved.ip);
+  const meta = document.createElement("meta");
+  meta.httpEquiv = "Content-Security-Policy";
+  meta.content = ip ? `connect-src https://api.github.com http://${ip}; form-action http://${ip}` : "connect-src https://api.github.com; form-action 'none'";
+  document.head.append(meta);
+}
 
 function step(text, cls = "") {
   const li = document.createElement("li");
@@ -111,7 +126,8 @@ async function prepare() {
   let tv = null; try { tv = JSON.parse(store.get(TV_KEY) || "null"); } catch {}
   if (!token) return fail("Sign in to the control panel first.");
   const ip = tv && privateIp(tv.ip);
-  if (!ip || !goodToken(tv.token)) return fail("Add your TV in the control panel first (TV card).");
+  if (!ip) return fail("Add your TV in the control panel first (TV card).");
+  if (!goodToken(tv.token)) return fail("The TV needs a fine-grained read-only token (github_pat_…): set it with Edit in the panel's TV card.");
   $("tvName").textContent = ip;
 
   try {
@@ -131,8 +147,17 @@ async function prepare() {
     }
 
     // The TV token has to be able to read board.json, or the TV shows no events (as package.ps1 checks)
-    try { await gh(`contents/${BOARD_PATH}`, tv.token); step("TV token can read board.json", "ok"); }
+    try { await gh(`contents/${BOARD_PATH}`, tv.token); }
     catch (e) { return fail(`The TV token can't read board.json (${e.status || "network error"}). Check it in the TV card: Contents read-only on ${REPO}, not expired.`); }
+    // ...and can't write (a fine-grained token's permissions can be edited after it's made). Nothing is
+    // created: a branch at a commit that doesn't exist gets 422 if the token may write, 403 if not.
+    const probe = await fetch(`https://api.github.com/repos/${REPO}/git/refs`, { method: "POST", cache: "no-store",
+      headers: { Authorization: "Bearer " + tv.token, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "Content-Type": "application/json" },
+      body: JSON.stringify({ ref: "refs/heads/homeboard-write-probe", sha: "0".repeat(40) }) }).catch(() => null);
+    if (!probe || probe.status !== 403) return fail(probe && probe.status === 422
+      ? "The TV token can write to the repo. Give the TV a read-only token (Contents: Read-only) in the TV card before installing."
+      : "Couldn't confirm the TV token is read-only. Check your connection and try again.");
+    step("TV token can read board.json and can't write", "ok");
 
     const tree = await (await gh(`git/trees/${commit.commit.tree.sha}?recursive=1`, token)).json();
     if (tree.truncated) return fail("GitHub returned a partial file list; use package.ps1 this time.");
@@ -164,10 +189,34 @@ async function prepare() {
     $("download").href = zipUrl;
     $("tvLink").href = `http://${ip}/`; $("tvLink").textContent = `http://${ip}/`;
     $("ready").hidden = false;
-    $("download").focus();
+    sendDirect();
   } catch (e) {
     fail(e.status === 401 ? "Your panel sign-in has expired: sign in again in the control panel." : `Couldn't get the code: ${e.message}`);
   }
+}
+
+// One click: send the zip straight to the TV in the background. The reply is opaque (no CORS on the
+// TV), so a cancelled sign-in also "succeeds" here; the TV restarting HomeBoard is the confirmation.
+async function sendDirect() {
+  let tv = null; try { tv = JSON.parse(store.get(TV_KEY) || "null"); } catch {}
+  const ip = tv && privateIp(tv.ip);
+  if (!ip || !zipBlob) return;
+  $("sendAgain").hidden = true;
+  const line = step("Sending to the TV… If the browser asks, allow access to devices on your local network, then sign in as rokudev with your developer password.");
+  const fd = new FormData();
+  fd.append("mysubmit", "Install");
+  fd.append("archive", zipBlob, "HomeBoard.zip");
+  try {
+    await fetch(`http://${ip}/plugin_install`, { method: "POST", body: fd, mode: "no-cors", credentials: "include",
+      cache: "no-store", referrerPolicy: "no-referrer", targetAddressSpace: "local" });
+    line.textContent = "Sent to the TV. A new version restarts HomeBoard on the TV within a few seconds; if it's the same as what's installed, the TV keeps it and nothing changes.";
+    line.className = "ok";
+  } catch {
+    line.textContent = "Couldn't reach the TV from this page: local network access was blocked, or this browser doesn't allow it. Try again, or install by hand below.";
+    line.className = "err";
+    $("manual").open = true;
+  }
+  $("sendAgain").hidden = false;
 }
 
 // The picked file must be the zip built above (not an older download such as "HomeBoard (1).zip").
@@ -194,6 +243,9 @@ function install() {
   step("Then delete HomeBoard.zip from your Downloads: it holds the TV's token and exact location.", "warn");
 }
 
+$("sendAgain").addEventListener("click", sendDirect);
+// Drop the built zip (it holds the TV token) as soon as the page goes away
+window.addEventListener("pagehide", () => { if (zipUrl) URL.revokeObjectURL(zipUrl); zipUrl = ""; zipBlob = null; });
 $("pick").addEventListener("change", checkPick);
 $("install").addEventListener("click", install);
 $("again").addEventListener("click", prepare);

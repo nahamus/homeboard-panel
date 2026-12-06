@@ -3,7 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; manifest-src 'self'; worker-src 'self'; connect-src https://api.github.com https://api.open-meteo.com https://air-quality-api.open-meteo.com https://api.weather.gov https://news.nahamus.com https://api.wikimedia.org; img-src 'self' data: https://thumb.wikimedia.org https://upload.wikimedia.org; font-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; manifest-src 'self'; worker-src 'self'; connect-src https://api.github.com https://api.open-meteo.com https://air-quality-api.open-meteo.com https://api.weather.gov https://news.nahamus.com https://api.wikimedia.org; img-src 'self' data: https://thumb.wikimedia.org https://upload.wikimedia.org; font-src 'self'; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'; trusted-types hb-sw">
+<!-- Trusted Types: the page never builds HTML from strings, so any attempt is refused; the one policy
+     (hb-sw, app.js) only ever yields "sw.js" for the service worker. -->
+<meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex">
 <title>HomeBoard Control</title>
 <!-- Installable app (PWA): Add to Home Screen on iOS/Android, Install on desktop Chrome/Edge -->
@@ -342,7 +345,7 @@
     <div id="tvCard" class="tv-card" hidden>
       <div><b id="tvIpShow"></b> <span class="tv-meta" id="tvMeta"></span></div>
       <div class="tv-actions">
-        <button id="tvInstall" class="primary" title="Build the latest version from GitHub and send it to the TV">Install latest version</button>
+        <button id="tvInstall" class="primary" title="Build the latest version from GitHub and send it to the TV">Install on TV</button>
         <button id="tvEdit">Edit</button>
         <button id="tvRemove">Remove</button>
       </div>

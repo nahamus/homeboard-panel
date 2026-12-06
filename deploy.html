@@ -3,11 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<!-- Stricter than the panel where it can be: only GitHub (to read the code) for fetches. The one
-     loosening is form-action http:, so the zip can be posted to the TV's own installer on your
-     home network (Roku's developer installer only speaks http). deploy.js checks the address is
-     a private IPv4 address before it posts anything. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src https://api.github.com; img-src 'self'; base-uri 'none'; form-action http:">
+<!-- Stricter than the panel where it can be. The one loosening is http: for connect-src and
+     form-action, so the zip can reach the TV's own installer on your home network (Roku's developer
+     installer only speaks http). deploy.js narrows both to the saved TV's address (a private IPv4
+     address) with a second policy before it makes any request. Trusted Types: no HTML or script from
+     strings at all (the page never builds any). -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src https://api.github.com http:; img-src 'self'; base-uri 'none'; form-action http:; require-trusted-types-for 'script'; trusted-types 'none'">
 <meta name="robots" content="noindex">
 <meta name="referrer" content="no-referrer">
 <title>Install on TV · HomeBoard</title>
@@ -42,6 +43,8 @@
   .pick-msg { font-size: 13px; margin: 8px 0 0 34px; } .pick-msg:empty { display: none; }
   .pick-msg.err { color: var(--danger); } .pick-msg.ok { color: var(--ok); }
   button:disabled { opacity: .5; cursor: default; }
+  details#manual { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 12px; }
+  details#manual summary { cursor: pointer; color: var(--muted); font-size: 14px; }
 </style>
 </head>
 <body>
@@ -52,6 +55,9 @@
     <ol id="steps"></ol>
     <button id="again" hidden>Try again</button>
     <div id="ready" hidden>
+      <button id="sendAgain" hidden>Send to TV again</button>
+      <details id="manual">
+      <summary>Install by hand instead</summary>
       <!-- The file has to come from disk: after the browser's "form is not secure" warning it re-reads the
            upload, and a file that only lived in this page arrives at the TV empty. -->
       <form id="sendForm" method="POST" enctype="multipart/form-data" target="_blank" rel="noopener noreferrer">
@@ -70,6 +76,7 @@
         <p>You can also upload the zip yourself at <a id="tvLink" target="_blank" rel="noopener noreferrer"></a>.</p>
         <p><b>Afterwards, delete HomeBoard.zip</b> from your Downloads: it holds the TV's token and exact location.</p>
       </div>
+      </details>
     </div>
   </section>
   <p class="muted"><a href="./">Back to the control panel</a></p>

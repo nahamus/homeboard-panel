@@ -1217,6 +1217,15 @@ function privateIp(v) {   // the same check as deploy.js: a private (home networ
   const ok = o[0] === 10 || (o[0] === 192 && o[1] === 168) || (o[0] === 172 && o[1] >= 16 && o[1] <= 31);
   return ok ? o.join(".") : "";
 }
+// Read-only check without changing anything: ask GitHub to create a branch at a commit that doesn't
+// exist. A token that may write gets 422 (bad commit), a read-only one 403; nothing is ever created.
+// true = can write, false = read-only, null = couldn't tell. (The same check is in deploy.js.)
+async function tokenCanWrite(token) {
+  const r = await fetch(`https://api.github.com/repos/${CONFIG.repo}/git/refs`, { method: "POST", cache: "no-store",
+    headers: { Authorization: "Bearer " + token, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "Content-Type": "application/json" },
+    body: JSON.stringify({ ref: "refs/heads/homeboard-write-probe", sha: "0".repeat(40) }) }).catch(() => null);
+  return !r ? null : r.status === 403 ? false : r.status === 422 ? true : null;
+}
 const loadTvSetup = () => { try { return JSON.parse(store.get(TV_KEY) || "null"); } catch { return null; } };
 function renderTvSetup(editing = false) {
   const t = loadTvSetup();
@@ -1251,12 +1260,17 @@ async function saveTvSetup() {
   if (latitude === null || longitude === null) return msg("Latitude and longitude should be numbers, like 34.03 and -83.98.");
   let token = $("tvToken").value.trim() || (old && old.token) || "";
   if (!/^[A-Za-z0-9_]{20,255}$/.test(token)) return msg("Paste the TV's read-only GitHub token.");
+  // Only a fine-grained token can be limited to one repo, read-only; a classic token reaches every repo you can.
+  if (!token.startsWith("github_pat_")) return msg("Use a fine-grained token (it starts with github_pat_), limited to this repo with Contents: Read-only.");
   if (token === store.get(TOKEN_KEY)) return msg("Use a separate read-only token for the TV, not the panel's own token (it can write).");
-  if (token !== (old && old.token)) {   // check the new token can read board.json, as package.ps1 does
+  if (token !== (old && old.token)) {   // check the new token can read board.json (as package.ps1 does) and can't write
     msg("Checking the token…");
     const r = await fetch(`https://api.github.com/repos/${CONFIG.repo}/contents/${CONFIG.path}`, { cache: "no-store",
       headers: { Authorization: "Bearer " + token, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" } }).catch(() => null);
     if (!r || !r.ok) return msg(`That token can't read board.json${r ? " (" + r.status + ")" : ""}. It needs Contents: Read-only on ${CONFIG.repo}.`);
+    const w = await tokenCanWrite(token);
+    if (w !== false) return msg(w ? "That token can write to the repo. Give the TV a token with Contents: Read-only, so a leaked copy can't change anything."
+                                   : "Couldn't confirm the token is read-only. Check your connection and try again.");
   }
   store.set(TV_KEY, JSON.stringify({ ip, token, latitude, longitude, zip }));
   renderTvSetup(false);
@@ -1300,4 +1314,6 @@ previewFont(TV_FONT);
 load();
 
 // ---------- Installable app: the browser's own Install / Add to Home Screen ----------
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+// Trusted Types (index.html's policy) allows script URLs only through hb-sw, which only yields sw.js
+const swUrl = window.trustedTypes ? trustedTypes.createPolicy("hb-sw", { createScriptURL: (u) => { if (u !== "sw.js") throw new TypeError("blocked"); return u; } }).createScriptURL("sw.js") : "sw.js";
+if ("serviceWorker" in navigator) navigator.serviceWorker.register(swUrl).catch(() => {});
