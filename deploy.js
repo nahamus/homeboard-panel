@@ -6,9 +6,11 @@
 //      images, fonts).
 //   2. Adds config/config.local.json from the TV details saved in this browser (the TV's
 //      read-only token, exact location, ZIP) and builds the sideload zip.
-//   3. Submits the zip to the TV's developer installer (http://<tv>/plugin_install) as an
-//      ordinary form post in a new tab. The browser asks for the developer password in its own
-//      sign-in box: this page never sees it, and nothing stores it.
+//   3. You download the zip and pick it again (so the browser sends a file from disk: after its
+//      "form is not secure" warning it re-reads the upload, and a file that only lived in the page
+//      arrives empty). This page checks it's the zip it just built, then posts it to the TV's
+//      developer installer (http://<tv>/plugin_install) in a new tab. The browser asks for the
+//      developer password in its own sign-in box: this page never sees it, and nothing stores it.
 //
 // The TV details (IP, token, location) live only in this browser's localStorage, written by the
 // panel's TV card (app.js). Nothing here is sent anywhere but GitHub (to read the code) and the
@@ -100,7 +102,8 @@ function localConfig(tv) {
   return JSON.stringify(cfg, null, 2) + "\n";
 }
 
-let zipBlob = null, zipUrl = "";
+let zipBlob = null, zipUrl = "", zipHash = "";
+const sha256 = async (blob) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", await blob.arrayBuffer()))].map((b) => b.toString(16).padStart(2, "0")).join("");
 
 async function prepare() {
   $("steps").replaceChildren(); $("ready").hidden = true; $("again").hidden = true;
@@ -115,6 +118,17 @@ async function prepare() {
     const commit = await (await gh(`commits/${BRANCH}`, token)).json();
     const when = new Date(commit.commit.committer.date).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
     step(`Latest version: ${commit.commit.message.split("\n")[0]} (${commit.sha.slice(0, 7)}, ${when})`, "ok");
+
+    // The last commit that changed TV code. The panel's own saves only touch board.json, so a code
+    // change you don't recognise here (say, pushed with a stolen panel token) stands out before it
+    // reaches the TV.
+    const last = (await Promise.all(INCLUDE.map((p) => gh(`commits?sha=${commit.sha}&per_page=1&path=${encodeURIComponent(p.replace(/\/$/, ""))}`, token)
+      .then((r) => r.json()).then((a) => a[0]).catch(() => null)))).filter(Boolean)
+      .sort((a, b) => new Date(b.commit.committer.date) - new Date(a.commit.committer.date))[0];
+    if (last) {
+      const at = new Date(last.commit.committer.date).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+      step(`Code last changed: ${last.commit.message.split("\n")[0]} (${last.sha.slice(0, 7)}, ${at}). Don't install if you don't recognise it.`, "ok");
+    }
 
     // The TV token has to be able to read board.json, or the TV shows no events (as package.ps1 checks)
     try { await gh(`contents/${BOARD_PATH}`, tv.token); step("TV token can read board.json", "ok"); }
@@ -142,44 +156,45 @@ async function prepare() {
 
     files.push({ name: "config/config.local.json", bytes: new TextEncoder().encode(localConfig(tv)) });
     zipBlob = await buildZip(files);
+    zipHash = await sha256(zipBlob);
+    $("pick").value = ""; $("install").disabled = true; $("pickMsg").textContent = "";
     if (zipUrl) URL.revokeObjectURL(zipUrl);
     zipUrl = URL.createObjectURL(zipBlob);
     step(`Built the app (${(zipBlob.size / 1024 / 1024).toFixed(1)} MB) with this TV's token and location`, "ok");
     $("download").href = zipUrl;
     $("tvLink").href = `http://${ip}/`; $("tvLink").textContent = `http://${ip}/`;
     $("ready").hidden = false;
-    $("install").focus();
+    $("download").focus();
   } catch (e) {
     fail(e.status === 401 ? "Your panel sign-in has expired: sign in again in the control panel." : `Couldn't get the code: ${e.message}`);
   }
 }
 
-// Post the zip to the TV's developer installer in a new tab, as the Roku's own upload page would.
+// The picked file must be the zip built above (not an older download such as "HomeBoard (1).zip").
+async function checkPick() {
+  const f = $("pick").files[0], msg = $("pickMsg");
+  $("install").disabled = true; msg.textContent = ""; msg.className = "pick-msg";
+  if (!f) return;
+  if (f.size !== zipBlob.size || (await sha256(f)) !== zipHash) {
+    msg.textContent = "That isn't the zip just built. Pick the newest download (it may be named HomeBoard (1).zip).";
+    msg.className = "pick-msg err"; return;
+  }
+  msg.textContent = "That's the one."; msg.className = "pick-msg ok";
+  $("install").disabled = false; $("install").focus();
+}
+
+// Post the picked zip to the TV's developer installer in a new tab, as the Roku's own upload page would.
 function install() {
   let tv = null; try { tv = JSON.parse(store.get(TV_KEY) || "null"); } catch {}
   const ip = tv && privateIp(tv.ip);
-  if (!ip || !zipBlob) return;
-  const form = document.createElement("form");
-  form.method = "POST"; form.enctype = "multipart/form-data"; form.target = "_blank";
-  form.action = `http://${ip}/plugin_install`;
-  form.setAttribute("rel", "noopener noreferrer");
-  const submit = document.createElement("input");
-  submit.type = "hidden"; submit.name = "mysubmit"; submit.value = "Install";
-  const file = document.createElement("input");
-  file.type = "file"; file.name = "archive";
-  try {
-    const dt = new DataTransfer();
-    dt.items.add(new File([zipBlob], "HomeBoard.zip", { type: "application/zip" }));
-    file.files = dt.files;
-  } catch { return step("This browser can't send the file to the TV directly: download the zip and upload it on the TV's page.", "err"); }
-  form.hidden = true;
-  form.append(submit, file);
-  document.body.append(form);
-  form.submit();
-  form.remove();
-  step("Sent to the TV in a new tab. Look there for Install Success.", "ok");
+  if (!ip || !$("pick").files[0] || $("install").disabled) return;
+  $("sendForm").action = `http://${ip}/plugin_install`;
+  $("sendForm").submit();
+  step("Sent to the TV in a new tab: choose Send anyway there, sign in as rokudev, and look for Install Success.", "ok");
+  step("Then delete HomeBoard.zip from your Downloads: it holds the TV's token and exact location.", "warn");
 }
 
+$("pick").addEventListener("change", checkPick);
 $("install").addEventListener("click", install);
 $("again").addEventListener("click", prepare);
 prepare();

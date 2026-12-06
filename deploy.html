@@ -28,7 +28,7 @@
   .muted { color: var(--muted); font-size: 13px; }
   ol { padding-left: 20px; margin: 16px 0; }
   li { margin: 4px 0; }
-  li.ok::marker { color: var(--ok); } li.err { color: var(--danger); }
+  li.ok::marker { color: var(--ok); } li.err { color: var(--danger); } li.warn { font-weight: 600; }
   button, a.button { font: inherit; border: 1px solid var(--line); background: var(--chip); color: var(--text); border-radius: 7px;
                      padding: 8px 14px; cursor: pointer; text-decoration: none; display: inline-block; }
   button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
@@ -36,6 +36,12 @@
   .note { background: var(--chip); border-radius: 8px; padding: 10px 14px; font-size: 13px; margin-top: 16px; }
   .note p { margin: 4px 0; }
   a { color: var(--accent); }
+  .num { width: 24px; height: 24px; border-radius: 50%; background: var(--chip); color: var(--muted); font-size: 13px;
+         display: inline-grid; place-items: center; flex: none; }
+  .pick { display: grid; gap: 4px; font-size: 14px; }
+  .pick-msg { font-size: 13px; margin: 8px 0 0 34px; } .pick-msg:empty { display: none; }
+  .pick-msg.err { color: var(--danger); } .pick-msg.ok { color: var(--ok); }
+  button:disabled { opacity: .5; cursor: default; }
 </style>
 </head>
 <body>
@@ -46,16 +52,23 @@
     <ol id="steps"></ol>
     <button id="again" hidden>Try again</button>
     <div id="ready" hidden>
-      <div class="row">
-        <button id="install" class="primary">Install on TV</button>
-        <a id="download" class="button" download="HomeBoard.zip">Download zip</a>
-      </div>
+      <!-- The file has to come from disk: after the browser's "form is not secure" warning it re-reads the
+           upload, and a file that only lived in this page arrives at the TV empty. -->
+      <form id="sendForm" method="POST" enctype="multipart/form-data" target="_blank" rel="noopener noreferrer">
+        <input type="hidden" name="mysubmit" value="Install">
+        <div class="row"><span class="num">1</span><a id="download" class="button" download="HomeBoard.zip">Download zip</a></div>
+        <div class="row"><span class="num">2</span><label class="pick">Choose the zip you just downloaded
+          <input id="pick" type="file" name="archive" accept=".zip,application/zip"></label></div>
+        <p class="pick-msg" id="pickMsg" role="alert"></p>
+        <div class="row"><span class="num">3</span><button id="install" type="button" class="primary" disabled>Install on TV</button></div>
+      </form>
       <div class="note">
-        <p><b>What happens next:</b> a new tab posts the app to the TV. The TV's installer only speaks plain http on your
-          home network, so your browser may warn that the form isn't secure: choose <b>Send anyway</b>.</p>
+        <p><b>Installing</b> opens a new tab that sends the app to the TV. The TV's installer only speaks plain http on your
+          home network, so your browser warns that the form isn't secure: choose <b>Send anyway</b>.</p>
         <p>The browser then asks you to sign in: user <b>rokudev</b> and your developer password. That goes straight to the
           TV; this page never sees it.</p>
-        <p>If your browser won't send it, use <b>Download zip</b> and upload it at <a id="tvLink" target="_blank" rel="noopener noreferrer"></a>.</p>
+        <p>You can also upload the zip yourself at <a id="tvLink" target="_blank" rel="noopener noreferrer"></a>.</p>
+        <p><b>Afterwards, delete HomeBoard.zip</b> from your Downloads: it holds the TV's token and exact location.</p>
       </div>
     </div>
   </section>
